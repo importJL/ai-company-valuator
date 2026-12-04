@@ -1,0 +1,9 @@
+# pnpm >= 12 keeps its settings here rather than in package.json.
+#
+# `allowBuilds` is the v11+ replacement for onlyBuiltDependencies /
+# ignoredBuiltDependencies: it explicitly rules on which dependencies may run
+# their install scripts. esbuild (Vite's bundler engine) needs its post-install
+# step; every other dependency is disallowed by default, which is pnpm's
+# supply-chain default and what we want.
+allowBuilds:
+  esbuild: true

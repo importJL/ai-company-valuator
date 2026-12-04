@@ -1,0 +1,116 @@
+/* VALOR — application stylesheet.
+ *
+ * HeroUI v3 is built on Tailwind CSS v4. The import order matters:
+ * `tailwindcss` first, then `@heroui/styles` (design system + theme tokens),
+ * then the optional KaTeX stylesheet for the Method Inspector.
+ */
+
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "katex/dist/katex.min.css";
+
+/* Tailwind v4 needs an explicit dark variant: HeroUI drives the theme with the
+ * `dark` class and the `data-theme` attribute on <html>. */
+@custom-variant dark (&:is(.dark *));
+
+/* ---------------------------------------------------------------------------
+ * VALOR design tokens.
+ *
+ * HeroUI v3 exposes every semantic colour as a CSS variable (see the theming
+ * handbook). We only override a handful of tokens here — accent, radius and
+ * spacing — so the whole UI stays on the design system's semantic scale and
+ * light/dark both work without a second stylesheet.
+ * ------------------------------------------------------------------------- */
+@theme {
+  --valor-accent: oklch(0.62 0.17 258);
+  --valor-accent-soft: oklch(0.95 0.03 258);
+  --valor-grid-line: color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+:root {
+  --radius: 0.625rem;
+  --spacing: 0.25rem;
+
+  /* Brand accent — inherited by every `--accent-*` token. */
+  --accent: oklch(0.55 0.19 258);
+  --accent-foreground: oklch(0.99 0 0);
+  --accent-soft: oklch(0.94 0.035 258);
+  --accent-soft-foreground: oklch(0.36 0.12 258);
+}
+
+.dark {
+  --accent: oklch(0.72 0.16 258);
+  --accent-foreground: oklch(0.16 0.02 258);
+  --accent-soft: oklch(0.3 0.06 258);
+  --accent-soft-foreground: oklch(0.9 0.05 258);
+}
+
+/* ---------------------------------------------------------------------------
+ * Layout primitives used by the app shell and the frames.
+ * ------------------------------------------------------------------------- */
+@layer components {
+  .valor-ticker-progress {
+    height: 0.375rem;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: var(--accent-soft);
+  }
+
+  .valor-ticker-progress__indicator {
+    display: block;
+    width: 35%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: valor-ticker-progress 1.25s ease-in-out infinite;
+  }
+
+  @keyframes valor-ticker-progress {
+    from {
+      transform: translateX(-100%);
+    }
+
+    to {
+      transform: translateX(300%);
+    }
+  }
+
+  .valor-grid-lines {
+    background-image: linear-gradient(to right, var(--valor-grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--valor-grid-line) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  .valor-kpi {
+    @apply rounded-lg border border-border bg-surface px-4 py-3;
+  }
+
+  .valor-kpi-label {
+    @apply text-xs font-medium tracking-wide text-muted uppercase;
+  }
+
+  .valor-kpi-value {
+    @apply mt-1 text-2xl font-semibold text-foreground tabular-nums;
+  }
+
+  .valor-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .valor-scroll {
+    @apply scrollbar-thin overflow-y-auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .valor-ticker-progress__indicator {
+    width: 100%;
+    opacity: 0.7;
+    animation: none;
+  }
+}
+
+/* KaTeX inside a card should not overflow horizontally. */
+.katex-display {
+  @apply overflow-x-auto overflow-y-hidden py-1;
+}

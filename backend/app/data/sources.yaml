@@ -1,0 +1,460 @@
+# VALOR Source Registry — declarative data-source catalogue (PRD FR-1.1)
+#
+# Every source declares:
+#   id, category, access_method, endpoint, rate_limit, ttl_hot, ttl_warm, ttl_cold,
+#   license, priority  (+ redistribute, parser, ttl_class, notes)
+#
+# `priority` is ascending: lower numbers are tried first by the cascade resolver.
+# `redistribute: false` means derived data may NOT be included in exports (NFR-7).
+# `rate_limit` is {requests, per_seconds} and is enforced by the token bucket.
+#
+# The registry is data-only: swapping a provider is an edit to this file, never a
+# code change (PRD A11 risk mitigation). Validation lives in app/data/registry.py.
+#
+# ENDPOINTS AND LICENCE FLAGS WERE VERIFIED LIVE ON 2026-12-03 — see
+# docs/SOURCE_REGISTRY.md for the evidence, the observed HTTP status of each
+# endpoint and the legal notes behind every `redistribute` decision.
+
+registry_version: "2026-12-03"
+
+defaults:
+  ttl_hot: 3600
+  ttl_warm: 86400
+  ttl_cold: 31536000
+  rate_limit: { requests: 10, per_seconds: 1 }
+  redistribute: false
+
+sources:
+  # ---------------------------------------------------------------- financials
+  # SEC fair-access policy: max 10 requests/second across the whole deployment,
+  # a declared User-Agent is mandatory, and repeated 403 opens a circuit breaker.
+  - id: edgar_companyfacts_bulk
+    category: financial_facts
+    access_method: bulk_zip
+    endpoint: "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
+    parser: edgar_companyfacts_zip
+    credential:
+      required: true
+      env: VALOR_EDGAR_USER_AGENT
+      notes: "SEC fair-access policy — a descriptive User-Agent with contact details is mandatory; traffic without it is refused (HTTP 403)."
+    ttl_class: cold
+    ttl_hot: 86400
+    ttl_warm: 604800
+    ttl_cold: 31536000
+    rate_limit: { requests: 10, per_seconds: 1 }
+    license: "SEC public domain — may be copied or further distributed with citation to the SEC"
+    redistribute: true
+    priority: 10
+    notes: >
+      Bulk-first ingestion (FR-1.4). The nightly job rebuilds companyfacts.zip for
+      all filers; the per-CIK API is used only for entities filed after the rebuild.
+      Do NOT use the EDGAR trademark in product names (SEC registered trademark).
+
+  - id: edgar_submissions_bulk
+    category: company_profile
+    access_method: bulk_zip
+    endpoint: "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
+    parser: edgar_submissions_zip
+    credential:
+      required: true
+      env: VALOR_EDGAR_USER_AGENT
+      notes: "SEC fair-access policy — declared User-Agent is mandatory."
+    ttl_class: cold
+    ttl_hot: 86400
+    ttl_warm: 2592000
+    ttl_cold: 31536000
+    rate_limit: { requests: 10, per_seconds: 1 }
+    license: "SEC public domain — may be copied or further distributed with citation to the SEC"
+    redistribute: true
+    priority: 5
+
+  - id: edgar_companyfacts_api
+    category: financial_facts
+    access_method: http_json
+    endpoint: "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+    parser: edgar_companyfacts
+    credential:
+      required: true
+      env: VALOR_EDGAR_USER_AGENT
+      notes: "SEC fair-access policy — declared User-Agent is mandatory."
+    ttl_class: cold
+    ttl_hot: 21600
+    ttl_warm: 86400
+    ttl_cold: 7776000
+    rate_limit: { requests: 10, per_seconds: 1 }
+    license: "SEC public domain — may be copied or further distributed with citation to the SEC"
+    redistribute: true
+    priority: 20
+    notes: "Per-CIK fallback for entities filed after the last bulk rebuild (FR-1.4)."
+
+  - id: edgar_submissions_api
+    category: company_profile
+    access_method: http_json
+    endpoint: "https://data.sec.gov/submissions/CIK{cik}.json"
+    parser: edgar_submissions
+    ttl_class: cold
+    ttl_hot: 21600
+    ttl_warm: 86400
+    ttl_cold: 7776000
+    rate_limit: { requests: 10, per_seconds: 1 }
+    license: "SEC public domain — may be copied or further distributed with citation to the SEC"
+    redistribute: true
+    priority: 15
+    credential:
+      required: true
+      env: VALOR_EDGAR_USER_AGENT
+      notes: "SEC fair-access policy — declared User-Agent is mandatory."
+
+  - id: edgar_companyconcept
+    category: financial_facts
+    access_method: http_json
+    endpoint: "https://data.sec.gov/api/xbrl/companyconcept/CIK{cik}/us-gaap/{concept}.json"
+    parser: edgar_companyconcept
+    credential:
+      required: true
+      env: VALOR_EDGAR_USER_AGENT
+      notes: "SEC fair-access policy — declared User-Agent is mandatory."
+    ttl_class: cold
+    ttl_hot: 21600
+    ttl_warm: 86400
+    ttl_cold: 7776000
+    rate_limit: { requests: 10, per_seconds: 1 }
+    license: "SEC public domain — may be copied or further distributed with citation to the SEC"
+    redistribute: true
+    priority: 25
+
+  - id: edgar_frames
+    category: financial_facts
+    access_method: http_json
+    endpoint: "https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/USD/{frame}.json"
+    parser: edgar_frames
+    credential:
+      required: true
+      env: VALOR_EDGAR_USER_AGENT
+      notes: "SEC fair-access policy — declared User-Agent is mandatory."
+    ttl_class: cold
+    ttl_hot: 86400
+    ttl_warm: 604800
+    ttl_cold: 31536000
+    rate_limit: { requests: 10, per_seconds: 1 }
+    license: "SEC public domain — may be copied or further distributed with citation to the SEC"
+    redistribute: true
+    priority: 40
+
+  - id: sec_ticker_map
+    category: company_profile
+    access_method: http_json
+    endpoint: "https://www.sec.gov/files/company_tickers.json"
+    parser: sec_ticker_map
+    credential:
+      required: true
+      env: VALOR_EDGAR_USER_AGENT
+      notes: "SEC fair-access policy — declared User-Agent is mandatory."
+    ttl_class: cold
+    ttl_hot: 604800
+    ttl_warm: 2592000
+    ttl_cold: 31536000
+    rate_limit: { requests: 10, per_seconds: 1 }
+    license: "SEC public domain — may be copied or further distributed with citation to the SEC"
+    redistribute: true
+    priority: 5
+
+  # ------------------------------------------------------------- market / rates
+  # Treasury rebuilt its site: the legacy daily-treasury-rates.csv path now 404s.
+  # The JSON API below is the live endpoint and ships a manifest with per-file
+  # sha256 — used directly as the FR-1.5 version_hash.
+  - id: treasury_par_yield_curve
+    category: risk_free_rate
+    access_method: http_json
+    endpoint: "https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json"
+    parser: treasury_yield_curve_json
+    ttl_class: hot
+    ttl_hot: 900
+    ttl_warm: 21600
+    ttl_cold: 31536000
+    rate_limit: { requests: 5, per_seconds: 60 }
+    license: "US Treasury public domain — free to copy, adapt and redistribute for commercial purposes"
+    redistribute: true
+    priority: 1
+    notes: "Primary risk-free rate. Manifest: https://home.treasury.gov/api/rates/manifest.json"
+
+  - id: treasury_real_yield_curve
+    category: risk_free_rate
+    access_method: http_xml
+    endpoint: "https://home.treasury.gov/sites/default/files/interest-rates/real_yield.xml"
+    parser: treasury_xml_curve
+    ttl_class: hot
+    ttl_hot: 3600
+    ttl_warm: 86400
+    license: "US Treasury public domain — free to copy, adapt and redistribute for commercial purposes"
+    redistribute: true
+    priority: 15
+
+  - id: treasury_bill_rates
+    category: risk_free_rate
+    access_method: http_xml
+    endpoint: "https://home.treasury.gov/sites/default/files/interest-rates/daily_treas_bill_rates.xml"
+    parser: treasury_xml_curve
+    ttl_class: hot
+    ttl_hot: 3600
+    ttl_warm: 86400
+    license: "US Treasury public domain — free to copy, adapt and redistribute for commercial purposes"
+    redistribute: true
+    priority: 30
+
+  # Free equity prices are the weak link: Stooq is bot-walled, the FMP demo key
+  # is dead and Nasdaq Data Link's free tier is retired. Yahoo is the only
+  # machine-reachable path and it is best-effort / non-redistributable.
+  - id: market_quote
+    category: market_data
+    access_method: http_json
+    endpoint: "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+    parser: yahoo_chart
+    credential:
+      required: false
+      notes: "No key, but the endpoint is undocumented and rate-limits aggressively (HTTP 429 under burst). Best-effort with a STALE fallback."
+    ttl_class: hot
+    ttl_hot: 300
+    ttl_warm: 3600
+    ttl_cold: 86400
+    rate_limit: { requests: 1, per_seconds: 5 }
+    license: "Yahoo Finance OTO — personal use only, no automated/commercial redistribution right"
+    redistribute: false
+    priority: 25
+    notes: >
+      Yahoo publishes no quota. Requests are spaced conservatively, 429 responses
+      honor Retry-After, and stale cached data is used when available.
+
+  - id: market_quote_paid_reserved
+    category: market_data
+    access_method: paid_reserved
+    endpoint: "reserved://market_quote_paid"
+    credential:
+      required: true
+      env: VALOR_MARKET_DATA_KEY
+      header: Authorization
+      scheme: Bearer
+      notes: "Reserved slot for a licensed market-data vendor (interface only in v1)."
+    ttl_class: hot
+    license: "Commercial licence — interface reserved only (PRD A2 non-goals)"
+    redistribute: false
+    priority: 100
+
+  # --------------------------------------------------------- valuation reference
+  # Damodaran publishes "no strings attached", but the tables are compiled from
+  # Bloomberg/Capital IQ/Compustat. Treat them as ASSUMPTIONS (FR-5.2), never as
+  # exportable source values, until counsel clears redistribution.
+  - id: damodaran_erp
+    category: equity_risk_premium
+    access_method: xlsx_static
+    endpoint: "https://pages.stern.nyu.edu/~adamodar/pc/datasets/histimpl.xls"
+    parser: damodaran_erp
+    ttl_class: cold
+    ttl_hot: 2592000
+    ttl_warm: 15552000
+    ttl_cold: 31536000
+    license: "Damodaran — 'no strings attached', derived from commercial vendors; redistribute=false pending review"
+    redistribute: false
+    priority: 5
+
+  - id: damodaran_industry_betas
+    category: industry_beta
+    access_method: xlsx_static
+    endpoint: "https://pages.stern.nyu.edu/~adamodar/pc/datasets/betas.xls"
+    parser: damodaran_betas
+    ttl_class: cold
+    ttl_hot: 2592000
+    ttl_warm: 15552000
+    license: "Damodaran — 'no strings attached', derived from commercial vendors; redistribute=false pending review"
+    redistribute: false
+    priority: 8
+
+  - id: damodaran_country_risk
+    category: country_risk_premium
+    access_method: xlsx_static
+    endpoint: "https://pages.stern.nyu.edu/~adamodar/pc/datasets/ctryprem.xlsx"
+    parser: damodaran_country_risk
+    ttl_class: cold
+    ttl_hot: 2592000
+    ttl_warm: 15552000
+    license: "Damodaran — 'no strings attached', derived from commercial vendors; redistribute=false pending review"
+    redistribute: false
+    priority: 10
+
+  - id: damodaran_industry_multiples
+    category: industry_multiples
+    access_method: xlsx_static
+    endpoint: "https://pages.stern.nyu.edu/~adamodar/pc/datasets/vebitda.xls"
+    parser: damodaran_multiples
+    ttl_class: cold
+    ttl_hot: 2592000
+    ttl_warm: 15552000
+    license: "Damodaran — 'no strings attached', derived from commercial vendors; redistribute=false pending review"
+    redistribute: false
+    priority: 15
+
+  # ------------------------------------------------------------------ macro/fx
+  - id: worldbank_macro
+    category: macro_series
+    access_method: http_json
+    endpoint: "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}?format=json&per_page=20000"
+    parser: worldbank_indicator
+    ttl_class: warm
+    ttl_hot: 86400
+    ttl_warm: 604800
+    ttl_cold: 31536000
+    rate_limit: { requests: 60, per_seconds: 60 }
+    license: "World Bank CC BY 4.0 — attribution required, changes must be indicated"
+    redistribute: true
+    priority: 5
+    notes: "Nominal GDP, CPI, unemployment. The replacement for FRED in the warm/cold tiers."
+
+  - id: frankfurter_fx
+    category: fx_spot
+    access_method: http_json
+    endpoint: "https://api.frankfurter.dev/v2/rates?base={base}&quotes={quotes}"
+    parser: frankfurter_fx
+    ttl_class: hot
+    ttl_hot: 3600
+    ttl_warm: 86400
+    ttl_cold: 31536000
+    rate_limit: { requests: 120, per_seconds: 60 }
+    license: "Frankfurter — free for commercial use including in paid products and their exports"
+    redistribute: true
+    priority: 1
+    notes: "Blended rates only (own calculation). Per-provider rates keep provider terms."
+
+  - id: fama_french_factors
+    category: factor_data
+    access_method: bulk_zip
+    endpoint: "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_CSV.zip"
+    parser: fama_french
+    ttl_class: cold
+    ttl_hot: 86400
+    ttl_warm: 2592000
+    rate_limit: { requests: 5, per_seconds: 60 }
+    license: "Kenneth French Data Library — no licence statement on the page; CRSP-derived, attribution expected"
+    redistribute: false
+    priority: 30
+
+  # --------------------------------------------------------------------- ESG
+  - id: epa_ghgrp
+    category: esg_scores
+    access_method: bulk_zip
+    endpoint: "https://www.epa.gov/system/files/other-files/2024-10/2023_data_summary_spreadsheets.zip"
+    parser: epa_ghgrp
+    ttl_class: cold
+    ttl_hot: 2592000
+    ttl_warm: 7776000
+    license: "US EPA GHGRP — US Government open data, attribute EPA, do not imply endorsement"
+    redistribute: true
+    priority: 10
+    notes: "Facility-level GHG with a facility→parent-company ownership mapping."
+
+  - id: worldbank_carbon
+    category: esg_scores
+    access_method: http_json
+    endpoint: "https://api.worldbank.org/v2/country/{country}/indicator/EN.GHG.CO2.PC.CE.AR5?format=json"
+    parser: worldbank_indicator
+    ttl_class: warm
+    ttl_hot: 604800
+    ttl_warm: 2592000
+    license: "World Bank CC BY 4.0 — attribution required"
+    redistribute: true
+    priority: 20
+
+  # ------------------------------------------------------------------ digital
+  - id: coingecko_market
+    category: crypto_market
+    access_method: http_json
+    endpoint: "https://api.coingecko.com/api/v3/coins/{coin_id}"
+    parser: coingecko_coin
+    credential:
+      required: false
+      env: VALOR_COINGECKO_API_KEY
+      header: x-cg-pro-api-key
+      notes: "The free tier needs no key (100 req/min, 10,000 credits/month). A key upgrades to the Pro base URL and higher limits."
+    ttl_class: hot
+    ttl_hot: 300
+    ttl_warm: 900
+    rate_limit: { requests: 100, per_seconds: 60 }
+    license: "CoinGecko — free tier 10,000 credits/month, 100 req/min; 'Powered by CoinGecko' attribution; no redistribution of the data"
+    redistribute: false
+    priority: 1
+    notes: "Caching discouraged — refresh at least every 24 h and encrypt at rest."
+
+  - id: defillama_protocol
+    category: defi_metrics
+    access_method: http_json
+    endpoint: "https://api.llama.fi/tvl/{slug}"
+    parser: defillama_tvl
+    ttl_class: hot
+    ttl_hot: 3600
+    ttl_warm: 86400
+    license: "DefiLlama — PERSONAL, NON-COMMERCIAL USE ONLY; no republication or resale; liquidated damages up to USD 100,000"
+    redistribute: false
+    priority: 2
+    notes: "Commercially unusable without a paid agreement — internal reference only."
+
+  # ------------------------------------------------------------------ reserved
+  - id: fred_api_reserved
+    category: macro_series
+    access_method: paid_reserved
+    endpoint: "reserved://fred"
+    credential:
+      required: true
+      env: VALOR_FRED_API_KEY
+      query: api_key
+      notes: "Reserved: the FRED API terms forbid caching and AI/ML use, so the source is not contacted in v1 even with a key."
+    ttl_class: warm
+    license: "FRED API terms forbid caching/archiving and any AI/ML use of the content"
+    redistribute: false
+    priority: 90
+    notes: >
+      Demoted out of the hot path on licence grounds: the FRED API terms forbid
+      storing or archiving the content and any use in connection with the
+      development of a software system. Treasury + World Bank replace it.
+
+  - id: paid_bloomberg_reserved
+    category: market_data
+    access_method: paid_reserved
+    endpoint: "reserved://bloomberg"
+    credential:
+      required: true
+      env: VALOR_BLOOMBERG_KEY
+      notes: "Reserved slot — the PRD lists paid vendors as non-goals for v1."
+    ttl_class: hot
+    license: "Commercial license — not bundled with VALOR"
+    redistribute: false
+    priority: 100
+    notes: "Interface reserved only (PRD A2 non-goals). Never contacted in v1."
+
+  # ------------------------------------------------------- manual enrichment
+  - id: manual_precedent_transactions
+    category: precedent_transactions
+    access_method: manual_queue
+    endpoint: "manual://precedent_transactions"
+    ttl_class: cold
+    license: "Analyst supplied — reviewer sign-off required"
+    redistribute: false
+    priority: 10
+    notes: "FR-1.7 manual enrichment queue with reviewer sign-off."
+
+  - id: manual_private_financials
+    category: private_financials
+    access_method: manual_queue
+    endpoint: "manual://private_financials"
+    ttl_class: cold
+    license: "Confidential — reviewer sign-off required"
+    redistribute: false
+    priority: 10
+
+  - id: manual_esg_scores
+    category: esg_scores
+    access_method: manual_queue
+    endpoint: "manual://esg_scores"
+    ttl_class: cold
+    license: "Analyst supplied — reviewer sign-off required"
+    redistribute: false
+    priority: 5
+    notes: "Free ESG is a carbon proxy, not a score — ratings, controversies and private-company ESG are manual."
